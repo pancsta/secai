@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
-	"time"
 
 	"github.com/brianvoe/gofakeit/v7"
 	amhelp "github.com/pancsta/asyncmachine-go/pkg/helpers"
@@ -80,6 +79,8 @@ type AgentLLM struct {
 	dbQueries         *sqlc.Queries
 	DocCharacter      *shared.Document
 	CharacterReadyMsg string
+	// tick of ConfigValidating during the latest ConfigUpdate
+	lastCfgUpdateAt uint64
 }
 
 type AgentLLMDeps struct {
@@ -190,12 +191,18 @@ func (a *AgentLLM) child() ChildAPI {
 
 var _ = ss.ConfigValidating
 
+func (a *AgentLLM) ConfigValidatingEnter(e *am.Event) bool {
+	// try 5 times only
+	if a.Mach().Tick(ss.ConfigValidating)-a.lastCfgUpdateAt > 10 {
+		return false
+	}
+	return true
+}
+
 func (a *AgentLLM) ConfigValidatingState(e *am.Event) {
 	mach := a.Mach()
 	ctx := mach.NewStateCtx(ss.ConfigValidating)
 	mach.Fork(ctx, e, func() {
-		// TODO debug
-		time.Sleep(1 * time.Second)
 		res, usage, err := a.PConfigTest.Exec(e, struct{}{}, nil)
 		if err != nil || !res.Ok {
 			mach.EvAddErr(e, err, nil)
@@ -218,6 +225,7 @@ func (a *AgentLLM) ConfigValidatingState(e *am.Event) {
 var _ = ss.ConfigUpdate
 
 func (a *AgentLLM) ConfigUpdateState(e *am.Event) {
+	a.lastCfgUpdateAt = a.Mach().Tick(ss.ConfigValidating)
 	// call super
 	a.AgentBase.ConfigUpdateState(e)
 	// first AI state

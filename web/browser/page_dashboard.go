@@ -1,7 +1,6 @@
 package browser
 
 import (
-	"fmt"
 	"regexp"
 	"strings"
 
@@ -25,9 +24,7 @@ var backends = []struct{ label, value string }{
 }
 
 func (d *Dashboard) Render() UI {
-	return If(!d.Ready(), func() UI {
-		return d.Spinner()
-	}).Else(d.renderPage)
+	return If(!d.Ready(), d.Spinner).Else(d.renderPage)
 }
 
 func (d *Dashboard) renderPage() UI {
@@ -47,7 +44,7 @@ func (d *Dashboard) Header() UI {
 	var errBadge HTMLDiv
 	defer func() {
 		if d.model.Mach().IsErr() {
-			errBadge.Class("badge mr-1 badge-error").Text("Exception")
+			errBadge.Class("badge badge-soft badge-error").Text("Exception")
 		}
 	}()
 
@@ -57,7 +54,7 @@ func (d *Dashboard) Header() UI {
 			Div().Class("card-body").Body(
 				Raw(fixHTMLAnchors("<div>"+cfg.Agent.IntroDash+"</div>")),
 			),
-			Div().Class("text-right pb-3 pr-3").Body(
+			Div().Class("flex justify-end items-center gap-2 pb-3 pr-3").Body(
 				toRef(&errBadge, Div()),
 				Div().Class(class).Text(label),
 			),
@@ -71,11 +68,11 @@ func (d *Dashboard) configBadge() (class, label string) {
 
 	switch {
 	case mach.Is1(ssA.ConfigValid):
-		return "badge mr-1 badge-success", "AI Connected"
+		return "badge badge-soft badge-success", "AI Connected"
 	case mach.Is1(ssA.ErrAI):
-		return "badge mr-1 badge-error", "AI Config Error"
+		return "badge badge-soft badge-error", "AI Config Error"
 	default:
-		return "badge mr-1 badge-primary", "AI Connecting..."
+		return "badge badge-soft badge-primary", "AI Connecting..."
 	}
 }
 
@@ -113,40 +110,41 @@ func (d *Dashboard) ConfigForm() UI {
 			Value(d.FormModel).
 			OnChange(valueTo(&d.FormModel))
 	}()
+	compat := d.FormBackend == "openai-compat"
 
-	return Form().Class("content-center mb-5").OnSubmit(d.SubmitConfig).Body(
-		FieldSet().Class("fieldset bg-base-100 border-base-300 rounded-box w-xs border p-4 mx-auto").Body(
-			Legend().Class("fieldset-legend text-lg").Text("Config"),
-			Label().Class("select").Body(
-				Span().Class("label").Text("AI backend"),
-				// TODO enum
-				Select().Class("select").OnChange(valueTo(&d.FormBackend)).Body(
-					Range(backends).Slice(func(i int) UI {
-						return d.backendOption(i)
-					}),
+	return Form().Class("mb-5").OnSubmit(d.SubmitConfig).Body(
+		Div().Class("card card-border bg-base-100 w-sm mx-auto").Body(
+			Div().Class("card-body gap-3").Body(
+				H3().Class("card-title text-lg").Text("Config"),
+				Label().Class("w-full").Body(
+					Span().Class("label-text").Text("AI backend"),
+					// TODO enum
+					Select().Class("select").OnChange(valueTo(&d.FormBackend)).Body(
+						Range(backends).Slice(d.backendOption),
+					),
 				),
+
+				// API key
+				Div().Body(
+					toRef(&inKey, Input()),
+					Span().Class("helper-text").Text("API key is required"),
+				),
+
+				// OpenAI compatible fields
+				If(compat, func() UI {
+					return Div().Body(
+						toRef(&inURL, Input()),
+						Span().Class("helper-text").Text("URL is required"),
+					)
+				}),
+				If(compat, func() UI {
+					return Div().Body(
+						toRef(&inModel, Input()),
+					)
+				}),
+
+				Button().Class("btn btn-primary mt-2").Text("Save"),
 			),
-
-			// API key
-			Div().Body(
-				toRef(&inKey, Input()),
-				Div().Class("validator-hint").Text("API key not valid"),
-			),
-
-			// OpenAI compatible fields
-			If(d.FormBackend == "openai-compat", func() UI {
-				return Div().Body(
-					toRef(&inURL, Input()),
-					Div().Class("validator-hint").Text("URL not valid"),
-				)
-			}),
-			If(d.FormBackend == "openai-compat", func() UI {
-				return Div().Body(
-					toRef(&inModel, Input()),
-				)
-			}),
-
-			Button().Class("btn btn-neutral mt-4").Text("Save"),
 		),
 	)
 }
@@ -172,45 +170,50 @@ func (d *Dashboard) SubmitConfig(_ Context, _ Event) {
 	d.model.Mach().Add1(ssA.ConfigUpdate, am.Pass(args))
 }
 
-func (d *Dashboard) Metrics() UI {
-	reqAI, reqTools, ceil := d.requestMetrics()
+// metric is a single request meter of the dashboard.
+type metric struct {
+	label string
+	value uint64
+}
 
-	rows := []struct {
-		label string
-		value uint64
-	}{
-		{"AI", reqAI},
-		{"Tools", reqTools},
-	}
+func (d *Dashboard) Metrics() UI {
+	rows, ceil := d.requestMetrics()
 
 	// TODO meter connected TUIs
 	return Div().Class("mb-5").Body(
-		H2().Class("text-xl mb-5").Text("Active Requests"),
-		Ul().Class("list bg-base-100 rounded-box").Body(
-			Range(rows).Slice(func(i int) UI {
-				row := rows[i]
-				return Li().Class("list-row").Body(
-					Div().Class("size-10 pt-3").Text(row.label),
-					Div().Class("tooltip").
-						Attr("data-tip", fmt.Sprintf("%d / %d", row.value, ceil)).Body(
-						Progress().Class("progress mt-4").Value(row.value).Max(ceil),
-					),
-					Div().Class("size-3 pt-3").Text(row.value),
-				)
-			}),
+		H2().Class("text-xl mb-3").Text("Active Requests"),
+		Div().Class("card card-border bg-base-100").Body(
+			Div().Class("divide-y divide-base-200").Body(
+				Range(rows).Slice(func(i int) UI {
+					return metricRow(rows[i], ceil)
+				}),
+			),
 		),
 	)
 }
 
-// requestMetrics returns the active AI and tool requests, and the bar ceiling.
-func (d *Dashboard) requestMetrics() (reqAI, reqTools, ceil uint64) {
+// metricRow renders a single request meter.
+func metricRow(m metric, ceil uint64) UI {
+	width, label := barState(int(m.value), int(ceil))
+
+	return Div().Class("flex items-center gap-3 p-3").Body(
+		Div().Class("w-20 text-sm").Text(m.label),
+		Div().Class("progress flex-1").Attr("role", "progressbar").Body(
+			Div().Class("progress-bar").Style("width", width),
+		),
+		Span().Class("w-16 text-end text-sm").Text(label),
+	)
+}
+
+// requestMetrics returns the active request meters and the bar ceiling.
+func (d *Dashboard) requestMetrics() (rows []metric, ceil uint64) {
 	mach := d.model.Mach()
 
-	reqAI = (mach.Tick(ssA.RequestingAI) - mach.Tick(ssA.RequestedAI)) / 2
-	reqTools = (mach.Tick(ssA.RequestingTool) - mach.Tick(ssA.RequestedTool)) / 2
+	reqAI := (mach.Tick(ssA.RequestingAI) - mach.Tick(ssA.RequestedAI)) / 2
+	reqTools := (mach.Tick(ssA.RequestingTool) - mach.Tick(ssA.RequestedTool)) / 2
 	ceil = max(10, reqAI*2, reqTools*2)
 
-	return reqAI, reqTools, ceil
+	return []metric{{"AI", reqAI}, {"Tools", reqTools}}, ceil
 }
 
 func (d *Dashboard) Splash() UI {
@@ -222,8 +225,7 @@ func (d *Dashboard) Splash() UI {
 	lines := strings.Split(httpToAnchor(d.model.ConfigBase(), splash), "\n")
 
 	// TODO give names to links
-	// TODO black via css
-	return Div().Class("mockup-code bg-black w-full mb-5").Body(
+	return Div().Class("mockup-code w-full mb-5").Body(
 		Range(lines).Slice(func(i int) UI {
 			return Raw("<pre>" + lines[i] + "</pre>")
 		}),
@@ -234,7 +236,7 @@ func (d *Dashboard) Footer() UI {
 	cfg := d.model.ConfigBase()
 
 	return Footer().Class(
-		"footer sm:footer-horizontal footer-center rounded-box bg-base-100 text-base-content p-4").Body(
+		"footer footer-center rounded-box bg-base-100 text-base-content p-4").Body(
 		Aside().Body(
 			P().Body(Raw("<span>" + fixHTMLAnchors(cfg.Agent.Footer) + "</span>")),
 		),
@@ -244,7 +246,7 @@ func (d *Dashboard) Footer() UI {
 // validatorClass returns the input class of a required field.
 func validatorClass(value string) string {
 	if value == "" {
-		return "validator"
+		return "is-invalid"
 	}
 
 	return ""

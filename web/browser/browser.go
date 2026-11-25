@@ -6,13 +6,14 @@ package browser
 import (
 	"context"
 	_ "embed"
+	"fmt"
 	"html"
 	"net/http"
 	"time"
 
 	am "github.com/pancsta/asyncmachine-go/pkg/machine"
 	. "github.com/pancsta/go-app/pkg/app"
-	lp "github.com/pancsta/livepage"
+	"github.com/pancsta/livepage"
 
 	"github.com/pancsta/secai/shared"
 	ssbase "github.com/pancsta/secai/states"
@@ -63,31 +64,12 @@ type Opts struct {
 	Debounce time.Duration
 }
 
-// PageRef is a livepage page of a component.
-type PageRef interface {
-	HRefresh()
-	Clients() int
-}
-
-// PageSetter is implemented by extendable page components.
-type PageSetter interface {
-	SetPage(PageRef)
-}
-
-// RefreshPage re-renders and pushes a page, if it has clients.
-func RefreshPage(page PageRef) {
-	if page == nil || page.Clients() == 0 {
-		return
-	}
-
-	page.HRefresh()
-}
-
 // Pages are the server-rendered web UIs of an agent. They read the model
 // directly, are bound to its machine, and are served by the local web server.
-type Pages[D lp.CompoLiveApi, A lp.CompoLiveApi] struct {
-	Dashboard *lp.Page[D]
-	AgentUI   *lp.Page[A]
+// TODO state: UIDashRender, UIAgentRender
+type Pages[D livepage.CompoLiveApi, A livepage.CompoLiveApi] struct {
+	Dashboard *livepage.Page[D]
+	AgentUI   *livepage.Page[A]
 
 	mach          *am.Machine
 	dashBind      string
@@ -109,11 +91,13 @@ func NewPages(ctx context.Context, model Model, opts Opts) (*Pages[*Dashboard, *
 }
 
 // NewPagesCustom creates the web UIs for custom components. The components
-// should embed [Dashboard] and [AgentUI] (or at least implement [PageSetter]),
+// should embed [Dashboard] and [AgentUI]
 // and can override their Render methods.
-func NewPagesCustom[D lp.CompoLiveApi, A lp.CompoLiveApi](
+func NewPagesCustom[D livepage.CompoLiveApi, A livepage.CompoLiveApi](
 	ctx context.Context, model Model, dash D, agentUI A, opts Opts,
 ) (*Pages[D, A], error) {
+	//
+
 	if opts.DashPrefix == "/" {
 		opts.DashPrefix = DefaultDashPrefix
 	}
@@ -123,21 +107,20 @@ func NewPagesCustom[D lp.CompoLiveApi, A lp.CompoLiveApi](
 	if opts.Debounce <= 0 {
 		opts.Debounce = defaultDebounce
 	}
-	pageOpts := func(prefix, bodyClass string) lp.Opts {
-		return lp.Opts{
+	pageOpts := func(prefix, bodyClass string) livepage.Opts {
+		return livepage.Opts{
 			Prefix:   prefix,
 			Debounce: opts.Debounce,
-			DiffHtml: true,
 			HtmlPage: htmlPage(model, bodyClass),
+			DiffDom:  true,
 		}
 	}
 
 	// dashboard
-	dashPage, err := lp.New(ctx, dash, pageOpts(opts.DashPrefix, AppClass))
+	dashPage, err := livepage.New(ctx, dash, pageOpts(opts.DashPrefix, AppClass))
 	if err != nil {
 		return nil, err
 	}
-	setPage(dash, dashPage)
 	dashBind, err := model.Mach().HandlersBind(dash, am.BindOpts{Id: "browser.dash"})
 	if err != nil {
 		dashPage.Dispose()
@@ -145,14 +128,13 @@ func NewPagesCustom[D lp.CompoLiveApi, A lp.CompoLiveApi](
 	}
 
 	// agent UI
-	agentPage, err := lp.New(ctx, agentUI,
+	agentPage, err := livepage.New(ctx, agentUI,
 		pageOpts(opts.AgentUIPrefix, "h-screen w-screen overflow-hidden "+AppClass))
 	if err != nil {
 		_ = model.Mach().HandlersDetach(dashBind)
 		dashPage.Dispose()
 		return nil, err
 	}
-	setPage(agentUI, agentPage)
 	agentBind, err := model.Mach().HandlersBind(agentUI, am.BindOpts{Id: "browser.agentui"})
 	if err != nil {
 		agentPage.Dispose()
@@ -170,13 +152,6 @@ func NewPagesCustom[D lp.CompoLiveApi, A lp.CompoLiveApi](
 		dashPrefix:    opts.DashPrefix,
 		agentUIPrefix: opts.AgentUIPrefix,
 	}, nil
-}
-
-// setPage sets the livepage page on a [PageSetter] component.
-func setPage(compo lp.CompoLiveApi, page PageRef) {
-	if s, ok := compo.(PageSetter); ok {
-		s.SetPage(page)
-	}
 }
 
 // Mount mounts the pages on the passed local mux.
@@ -207,7 +182,7 @@ func valueTo(field *string) EventHandler {
 // toRef dumps a reference to a DOM node for further processing in a defer. It
 // keeps the DOM chain in one piece.
 func toRef[T UI](target *T, elem T) T {
-	return lp.ToRef(target, elem)
+	return livepage.ToRef(target, elem)
 }
 
 // htmlPage wraps the rendered component into a whole HTML document and loads
@@ -219,7 +194,7 @@ func htmlPage(model Model, bodyClass string) func(body string) string {
 		pre := "/web/assets/deps/"
 
 		return `<!DOCTYPE html>
-<html lang="en" data-theme="business" class="bg-base-300">
+<html lang="en" data-theme="vscode" class="bg-base-300">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -228,13 +203,60 @@ func htmlPage(model Model, bodyClass string) func(body string) string {
 html, body { height: 100%; margin: 0; }
 *, *::before, *::after { box-sizing: border-box; }
 </style>
-<link rel="stylesheet" href="` + pre + `daisyui@5.css">
-<link rel="stylesheet" href="` + pre + `themes.css">
-<script src="` + pre + `tailwind@4.js"></script>
+<link rel="stylesheet" href="` + pre + `flyonui.css">
+<link rel="stylesheet" href="` + pre + `tailwind.css">
+<style>
+[data-theme=vscode] {
+  color-scheme: dark;
+  --color-base-100: #1e1e1e;
+  --color-base-200: #252526;
+  --color-base-300: #333333;
+  --color-base-content: #cccccc;
+  --color-primary: #0e639c;
+  --color-primary-content: #ffffff;
+  --color-secondary: #3a3d41;
+  --color-secondary-content: #cccccc;
+  --color-accent: #007acc;
+  --color-accent-content: #ffffff;
+  --color-neutral: #cccccc;
+  --color-neutral-content: #1e1e1e;
+  --color-info: #3794ff;
+  --color-info-content: #ffffff;
+  --color-success: #89d185;
+  --color-success-content: #1e1e1e;
+  --color-warning: #cca700;
+  --color-warning-content: #1e1e1e;
+  --color-error: #f48771;
+  --color-error-content: #1e1e1e;
+  --radius-selector: 2px;
+  --radius-field: 2px;
+  --radius-box: 4px;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+.chat .chat-bubble.bubble-user {
+  background-color: #a8c7fa;
+  color: #1e1e1e;
+}
+.chat .chat-bubble.bubble-assistant {
+  background-color: #b7e1cd;
+  color: #1e1e1e;
+}
+.chat .chat-bubble.bubble-narrator {
+  background-color: #f3e5ab;
+  color: #1e1e1e;
+}
+.chat .chat-bubble.bubble-system {
+  background-color: #f4c2c2;
+  color: #1e1e1e;
+}
+</style>
 <script src="` + pre + `chart.js"></script>
 <script src="` + pre + `utils.js"></script>
 </head>
 <body class="bg-base-300 ` + bodyClass + `">` + body + `
+<script src="` + pre + `flyonui.js"></script>
 <script>` + browserJS + `</script>
 <script>` + livepageJS + `</script>
 </body>
@@ -325,18 +347,6 @@ const livepageJS = `
     clock()
   })
 
-  // keep the tailwind runtime styles, which the document morph removes
-  new MutationObserver(function (mutations) {
-    mutations.forEach(function (mutation) {
-      mutation.removedNodes.forEach(function (node) {
-        if (node.nodeType === 1 && node.tagName === 'STYLE' &&
-          node.textContent.indexOf('--tw-') !== -1) {
-          document.head.appendChild(node)
-        }
-      })
-    })
-  }).observe(document.head, {childList: true})
-
   fields()
   clock()
 })()
@@ -351,7 +361,7 @@ const livepageJS = `
 // BasePage is the base for the server-rendered web UIs. It binds the go-app
 // component to the local agent machine.
 type BasePage struct {
-	lp.Compo
+	livepage.Compo
 
 	model Model
 }
@@ -374,7 +384,23 @@ func (p *BasePage) Ready() bool {
 
 // Spinner returns a loading indicator.
 func (p *BasePage) Spinner() UI {
-	return Progress().Class("progress w-56")
+	return Span().Class("loading loading-spinner loading-lg")
+}
+
+// barState returns the width style and the label of a progress bar.
+func barState(value, max int) (width, label string) {
+	if max <= 0 {
+		return "0%", "0 / 0"
+	}
+	if value < 0 {
+		value = 0
+	}
+	pct := float64(value) / float64(max) * 100
+	if pct > 100 {
+		pct = 100
+	}
+
+	return fmt.Sprintf("%.0f%%", pct), fmt.Sprintf("%d / %d", value, max)
 }
 
 // ///// ///// /////
@@ -392,30 +418,21 @@ type Dashboard struct {
 	FormKey     string
 	FormURL     string
 	FormModel   string
-
-	// Page is the livepage page of this component, set by [NewPagesCustom].
-	Page PageRef
 }
 
-var _ lp.CompoLiveApi = &Dashboard{}
-var _ PageSetter = &Dashboard{}
-
-// SetPage sets the livepage page of this component.
-func (d *Dashboard) SetPage(page PageRef) {
-	d.Page = page
-}
+var _ livepage.CompoLiveApi = &Dashboard{}
 
 var _ = am.StateAny
 
 // AnyState re-renders the page on transitions of the local machine.
 func (d *Dashboard) AnyState(e *am.Event) {
 	// ignore health-only txs
-	called := e.Transition().TimeIndexCalled()
+	called := e.Transition().TimeIndexTimeDiff()
 	if called.Any1(ssA.Healthcheck, ssA.Heartbeat) {
 		return
 	}
 
-	RefreshPage(d.Page)
+	d.Livepage().HRefresh()
 }
 
 // ///// ///// /////
@@ -432,28 +449,19 @@ type AgentUI struct {
 	formPrompt    string
 	promptReset   int
 	buttonClicked string
-
-	// Page is the livepage page of this component, set by [NewPagesCustom].
-	Page PageRef
 }
 
-var _ lp.CompoLiveApi = &AgentUI{}
-var _ PageSetter = &AgentUI{}
-
-// SetPage sets the livepage page of this component.
-func (a *AgentUI) SetPage(page PageRef) {
-	a.Page = page
-}
+var _ livepage.CompoLiveApi = &AgentUI{}
 
 var _ = am.StateAny
 
 // AnyState re-renders the page on transitions of the local machine.
 func (a *AgentUI) AnyState(e *am.Event) {
 	// ignore health-only txs
-	called := e.Transition().TimeIndexCalled()
+	called := e.Transition().TimeIndexTimeDiff()
 	if called.Any1(ssA.Healthcheck, ssA.Heartbeat) {
 		return
 	}
 
-	RefreshPage(a.Page)
+	a.Livepage().HRefresh()
 }

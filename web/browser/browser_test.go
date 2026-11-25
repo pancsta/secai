@@ -59,8 +59,17 @@ func newTestModel(t *testing.T) *testModel {
 		store: &shared.AgentStore{
 			ClockDiff: [][]int{{1, 2, 3}, {4, 5, 6}},
 		},
-		msgs:    []*shared.Msg{shared.NewMsg("hello there", shared.FromAssistant)},
-		stories: []shared.StoryInfo{{State: ssA.Start, Title: "Start", Desc: "started"}},
+		msgs: []*shared.Msg{shared.NewMsg("hello there", shared.FromAssistant)},
+		stories: []shared.StoryInfo{
+			{State: ssA.Start, Title: "Start", Desc: "started"},
+			{
+				State:           ssA.Ready,
+				Title:           "Ready",
+				Desc:            "ready",
+				DeactivatedAt:   time.Now(),
+				LastActiveTicks: 117,
+			},
+		},
 		actions: []shared.ActionInfo{{ID: "a1", Label: "Do it", Action: true, VisibleAgent: true, VisibleMem: true}},
 		splash:  "splash\ntext",
 	}
@@ -125,7 +134,7 @@ func TestPagesRender(t *testing.T) {
 		}
 	}
 	// no config form without an error
-	if strings.Contains(body, "fieldset-legend") {
+	if strings.Contains(body, "AI backend") {
 		t.Error("dashboard shows the config form without an error")
 	}
 
@@ -137,7 +146,10 @@ func TestPagesRender(t *testing.T) {
 	for _, want := range []string{
 		"Messages",
 		"hello there",
+		"bubble-assistant",
 		"Stories",
+		"0m ago for t117",
+		`class="text-base-content/60"`,
 		"Do it",
 		`id="clockmoji"`,
 		`data-reset="0"`,
@@ -147,6 +159,16 @@ func TestPagesRender(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("agent UI is missing %q", want)
 		}
+	}
+	if strings.Contains(body, "opacity-60") {
+		t.Error("agent UI fades the whole story card")
+	}
+	// compiled Tailwind CSS, not the browser runtime
+	if !strings.Contains(body, `/web/assets/deps/tailwind.css`) {
+		t.Error("agent UI is missing the compiled tailwind.css")
+	}
+	if strings.Contains(body, "tailwind@4.js") {
+		t.Error("agent UI still uses the Tailwind browser runtime")
 	}
 	// livepage assets
 	for _, path := range []string{"/assets/livepage.js", "/agent/assets/livepage.js"} {
@@ -168,7 +190,7 @@ func TestConfigFormSelected(t *testing.T) {
 	pages, srv := newTestServer(t, model)
 
 	body := getBody(t, srv.URL+"/")
-	if !strings.Contains(body, "fieldset-legend") {
+	if !strings.Contains(body, "AI backend") {
 		t.Fatal("dashboard is missing the config form")
 	}
 	// a false bool would render selected="false", which selects the option
@@ -242,6 +264,18 @@ type promptCapture struct {
 
 func (h *promptCapture) PromptState(e *am.Event) {
 	h.ch <- am.ParseArgs[shared.APrompt](e.Args).Prompt
+}
+
+func TestBarState(t *testing.T) {
+	width, label := barState(-1, 4)
+	if width != "0%" || label != "0 / 4" {
+		t.Errorf("negative bar = %q %q, want 0%% 0 / 4", width, label)
+	}
+
+	width, label = barState(2, 4)
+	if width != "50%" || label != "2 / 4" {
+		t.Errorf("bar = %q %q, want 50%% 2 / 4", width, label)
+	}
 }
 
 func TestClockDiff(t *testing.T) {

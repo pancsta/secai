@@ -999,7 +999,7 @@ func (c *ConfigAgent) DirPath() string {
 	if err != nil {
 		return c.Dir
 	}
-	return dir
+	return EscapeSpace(dir)
 }
 
 func (c *ConfigAgent) LogPath(absolute bool) string {
@@ -1011,7 +1011,7 @@ func (c *ConfigAgent) LogPath(absolute bool) string {
 	if absolute {
 		logFile, _ = filepath.Abs(logFile)
 	}
-	return logFile
+	return EscapeSpace(logFile)
 }
 
 func BinaryPath(absolute bool) string {
@@ -1029,7 +1029,7 @@ func BinaryPath(absolute bool) string {
 	if !absolute && runtime.GOOS != "windows" {
 		bin = "./" + bin
 	}
-	return bin
+	return EscapeSpace(bin)
 }
 
 func (c *ConfigWeb) AddrListen() string {
@@ -2032,4 +2032,15 @@ type PromptUsage struct {
 
 func (p *PromptUsage) Compute() {
 	p.TotalTokens = p.PromptTokens + p.PromptTokensCached + p.CompletionTokens
+}
+
+func EscapeSpace(s string) string {
+	if runtime.GOOS != "windows" {
+		return strings.ReplaceAll(s, " ", "\\ ")
+	}
+	// windblows?
+	if strings.Contains(s, " ") {
+		return `"` + s + `"`
+	}
+	return s
 }

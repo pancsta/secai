@@ -35,7 +35,9 @@ func init() {
 type CLI struct {
 	Config    string     `arg:"-c,--config,env:SECAI_CONFIG" help:"Path to the config file" default:"config.kdl"`
 	Browser   bool       `arg:"-b,--browser" help:"Open the dashboard in the default browser" default:"true"`
-	REPL      *REPL      `arg:"subcommand:repl" help:"Start a REPL"`
+	Splash    bool       `arg:"--splash" help:"Print the startup splash" default:"true"`
+	Repl      bool       `arg:"--repl" help:"Drop into a REPL after the splash (requires Debug.REPL)" default:"true"`
+	ReplCmd   *REPL      `arg:"subcommand:repl" help:"Start a REPL"`
 	Log       *Log       `arg:"subcommand:log" help:"Show the agent's log"`
 	Env       *Env       `arg:"subcommand:env" help:"Generate a dotenv file"`
 	GenConfig *GenConfig `arg:"subcommand:gen-config" help:"Generate a default config file into --config"`
@@ -104,7 +106,7 @@ func main() {
 	cfg.ProdBuild = os.Getenv("COOK_DEV") == ""
 
 	// REPL
-	if cli.REPL != nil {
+	if cli.ReplCmd != nil {
 		err := cmdREPL(ctx, cfg)
 		if err != nil {
 			err := p.FailSubcommand(fmt.Sprintf(
@@ -154,13 +156,24 @@ func main() {
 	}
 
 	// welcome
-	fmt.Print(a.Splash())
+	if cli.Splash {
+		fmt.Print(a.Splash())
+	}
 
 	// start
 	a.Start()
 	if cli.Browser && cfg.Web.Addr != "-1" {
 		shared.OpenURL(fmt.Sprintf("http://%s", cfg.Web.Addr))
 	}
+
+	// dev REPL in the same terminal, after the splash
+	if cli.Repl && cfg.Debug.REPL {
+		fmt.Println()
+		if err := cmdREPL(ctx, cfg); err != nil {
+			fmt.Printf("ERROR: running REPL: %v\n", err)
+		}
+	}
+
 	<-a.Mach().WhenDisposed()
 	print("bye\n")
 }
@@ -196,11 +209,11 @@ func cmdREPL(ctx context.Context, cfg cook.Config) error {
 	// start cobra
 	err = rootCmd.Execute()
 	if err != nil {
-		fmt.Printf("Error: %s\n", err)
-		os.Exit(1)
+		amhelp.Dispose(r.Mach)
+		return fmt.Errorf("REPL: %w", err)
 	}
 
-	// wait
+	// the console runs in a goroutine, keep the process alive
 	<-ctx.Done()
 	amhelp.Dispose(r.Mach)
 

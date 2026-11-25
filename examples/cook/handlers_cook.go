@@ -638,15 +638,24 @@ func (a *Agent) startWebTUI(ctx context.Context, e *am.Event) error {
 			mach.EvAddErrState(e, ss.ErrUI, err, nil)
 		}
 	}()
-	a.Log("web TUI listening", "addr", addr)
+	a.LogCtx(ctx, "web TUI listening", "addr", addr)
+
+	// close the server when UIMode ends, even if the TUI never started
+	go func() {
+		<-ctx.Done()
+		_ = srv.Close()
+	}()
 
 	uiMain.Redraw()
 	mach.Fork(ctx, e, func() {
-		_ = uiMain.Start(func() error {
+		err := uiMain.Start(func() error {
 			_ = srv.Close()
 			screen.Fini()
 			return nil
 		})
+		if err != nil && err.Error() != "EOF" {
+			a.LogCtx(ctx, "web TUI stopped", "err", err)
+		}
 	})
 
 	return nil

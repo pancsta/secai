@@ -86,6 +86,7 @@ type AgentBaseStatesDef struct {
 	// UI
 
 	UIMode  string
+	// TODO define whats ready
 	UIReady string
 	// UI button "Send" has been pressed
 	UIButtonSend string
@@ -182,9 +183,7 @@ var AgentSchema = ssam.BasicSchema.Merge(
 
 		// BASIC OVERRIDES
 
-		// TODO refac blocking GORM tracers
 		ssA.Start: {Add: S{ssA.BaseDBStarting, ssA.HistoryDBStarting}},
-		ssA.Start: {Add: S{ssA.BaseDBStarting}},
 		ssA.Ready: {
 			Require: S{ssA.Start},
 			Add:     S{ssA.Loop},

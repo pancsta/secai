@@ -46,7 +46,9 @@ type TUIAgent struct {
 	app     *cview.Application
 	layout  *cview.Grid
 	dispose func() error
-	cfg     *shared.Config
+	// disposeMx guards dispose.
+	disposeMx sync.Mutex
+	cfg       *shared.Config
 }
 
 // theme
@@ -130,9 +132,7 @@ func (t *TUIAgent) Init(
 
 func (t *TUIAgent) DisposingState(e *am.Event) {
 	t.DisposedHandlers.DisposingState(e)
-	if t.dispose != nil {
-		_ = t.dispose()
-	}
+	t.runDispose()
 	t.app.Stop()
 }
 
@@ -165,12 +165,24 @@ func (t *TUIAgent) InitComponents() {
 }
 
 func (t *TUIAgent) Stop() error {
-	if t.dispose != nil {
-		_ = t.dispose()
-	}
+	t.runDispose()
 	t.app.Stop()
 
 	return nil
+}
+
+// runDispose releases the UI's disposable resources exactly once. cview can
+// stop the app on its own (finalizing the screen), which skips [Stop] and would
+// otherwise leak resources like livepage HTTP servers.
+func (t *TUIAgent) runDispose() {
+	t.disposeMx.Lock()
+	dispose := t.dispose
+	t.dispose = nil
+	t.disposeMx.Unlock()
+
+	if dispose != nil {
+		_ = dispose()
+	}
 }
 
 func (t *TUIAgent) Redraw() {
@@ -183,7 +195,9 @@ func (t *TUIAgent) Redraw() {
 
 // Start starts the UI and optionally returns the error and mutates with UIErr.
 func (t *TUIAgent) Start(dispose func() error) error {
+	t.disposeMx.Lock()
 	t.dispose = dispose
+	t.disposeMx.Unlock()
 
 	// start the UI
 	t.MachTUI.Add(S{ssT.Start, ssT.Ready}, nil)
@@ -191,7 +205,11 @@ func (t *TUIAgent) Start(dispose func() error) error {
 
 	// block on UI loop
 	err := t.app.Run()
+
+	// the app may stop on its own (cview finalizes the screen)
+	t.runDispose()
 	if err != nil && err.Error() != "EOF" {
+		t.logger.Warn("TUI stopped", "id", t.Id, "err", err)
 		t.agent.AddErrState(ss.ErrUI, err, nil)
 	}
 

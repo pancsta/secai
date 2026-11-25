@@ -80,6 +80,15 @@ _py
 .aider*
 
 /examples/cook/cook
+/examples/script/script
+/examples/pacman/pacman
+/examples/pacman/config.kdl
+/examples/pacman/tmp-*
+# large inference assets, fetched via `task fetch-models`
+/examples/pacman/testdata/inference/states-all/
+/examples/pacman/testdata/inference/states-simple/
+/examples/pacman/testdata/inference/greedy.jsonl.gz
+/examples/pacman/testdata/inference/greedy2.jsonl.gz
 /configs/cook.kdl
 
 /examples/research/research

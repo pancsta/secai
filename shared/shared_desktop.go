@@ -11,11 +11,13 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/charmbracelet/ssh"
+	"github.com/invopop/jsonschema"
 	amhelp "github.com/pancsta/asyncmachine-go/pkg/helpers"
 	"github.com/pancsta/asyncmachine-go/pkg/history"
 	am "github.com/pancsta/asyncmachine-go/pkg/machine"
@@ -494,12 +496,17 @@ func (p *Prompt[P, R]) Exec(e *am.Event, params P, cachedParams []*P, opts ...Pr
 }
 
 func (p *Prompt[P, R]) pickClient(o PromptOpts) (*AIClient, error) {
+	return pickAIClient(p.A, p.lastClient, p.State, o)
+}
+
+// pickAIClient picks the best enabled AI client matching the prompt options. A cached client is returned as-is.
+func pickAIClient(agent AgentBaseAPI, lastClient *AIClient, state string, o PromptOpts) (*AIClient, error) {
 	// TODO check if disabled
-	if p.lastClient != nil {
-		return p.lastClient, nil
+	if lastClient != nil {
+		return lastClient, nil
 	}
 
-	clients := p.A.AIs()
+	clients := agent.AIs()
 	clients = slices.DeleteFunc(clients, func(c *AIClient) bool {
 		if !c.Cfg().IsEnabled() {
 			return true
@@ -533,7 +540,7 @@ func (p *Prompt[P, R]) pickClient(o PromptOpts) (*AIClient, error) {
 	})
 
 	if len(clients) == 0 {
-		return nil, fmt.Errorf("%w: no providers for %s", ErrAI, p.State)
+		return nil, fmt.Errorf("%w: no providers for %s", ErrAI, state)
 	}
 	return clients[0], nil
 }
@@ -677,7 +684,7 @@ func (p *Prompt[P, R]) tryProvider(ctx context.Context, c *AIClient, params P, c
 	p.A.LogCtxTrace(ctx, "ai_resp", "usage", usage)
 
 	// persist in DB
-	timeTaken := time.Since(start).Round(time.Second).String()
+	timeTaken := time.Since(start).Round(time.Millisecond).String()
 	p.updateDB(ctx, id, resultStr, usage, timeTaken)
 	if ctx.Err() != nil {
 		return result, usage, ctx.Err() // expired
@@ -1095,45 +1102,11 @@ func (p *PromptRaw) Exec(e *am.Event, params string, opts ...PromptOpts) (res []
 }
 
 func (p *PromptRaw) pickClient(o PromptOpts) (*RawAIClient, error) {
-	clients := p.A.AIs()
-	clients = slices.DeleteFunc(clients, func(c *AIClient) bool {
-		if !c.Cfg().IsEnabled() {
-			return true
-		}
-
-		// required tags
-		for _, t := range o.RequiredTags {
-			if !slices.Contains(c.Cfg().Tags, t) {
-				return true
-			}
-		}
-
-		// excluded tags
-		for _, t := range o.NoTags {
-			if slices.Contains(c.Cfg().Tags, t) {
-				return true
-			}
-		}
-
-		return false
-	})
-	// sort
-	slices.SortFunc(clients, func(c1, c2 *AIClient) int {
-		// round robin for equal priorities ASC
-		if c2.Cfg().Priority == c1.Cfg().Priority {
-			return c1.Cfg().Calls - c2.Cfg().Calls
-		}
-
-		// priorities DESC
-		return c2.Cfg().Priority - c1.Cfg().Priority
-	})
-
-	if len(clients) == 0 {
-		return nil, fmt.Errorf("%w: no providers for %s", ErrAI, p.State)
-	}
-
 	// Convert AIClient to RawAIClient (create stock clients on demand)
-	c := clients[0]
+	c, err := pickAIClient(p.A, nil, p.State, o)
+	if err != nil {
+		return nil, err
+	}
 	if c.OpenAI != nil {
 		config := openai.DefaultConfig(c.OpenAI.Cfg.Key)
 		if c.OpenAI.Cfg.URL != "" {
@@ -1170,7 +1143,7 @@ func (p *PromptRaw) tryProvider(ctx context.Context, c *RawAIClient, params stri
 	e := am.CtxToEv(ctx)
 
 	contentStr := params
-	sys := p.genSysPrompt()
+	sys := p.genSysPrompt(nil, nil)
 	// add user message to in-memory history
 	p.Msgs = append(p.Msgs, &PromptRawMsg{
 		Role:    PromptRawRoleUser,
@@ -1201,6 +1174,7 @@ func (p *PromptRaw) tryProvider(ctx context.Context, c *RawAIClient, params stri
 	}
 
 	// try call the LLM and handle the result
+	start := time.Now()
 	result, usage, err := p.execProvider(ctx, c, sys, p.ResultSchema)
 	if ctx.Err() != nil {
 		return nil, nil, ctx.Err() // expired
@@ -1226,12 +1200,34 @@ func (p *PromptRaw) tryProvider(ctx context.Context, c *RawAIClient, params stri
 
 	p.A.LogCtxDebug(ctx, p.State, "result", string(result))
 
+	// usage metadata
+	if usage == nil {
+		usage = &PromptUsage{}
+	}
+	cfgAI := c.Cfg()
+	usage.Model = cfgAI.Model
+	usage.API = cfgAI.API
+	usage.URL = cfgAI.URL
+	if usage.Provider == "" {
+		usage.Provider = cfgAI.Name
+		if usage.Provider == "" {
+			usage.Provider = cfgAI.URL
+		}
+		if usage.Provider == "" {
+			usage.Provider = cfgAI.API
+		}
+	}
+	usage.PromptChars = len(contentStr)
+	usage.HistoryChars = promptRawHistoryChars(p.Msgs)
+	usage.Compute()
+	timeTaken := time.Since(start).Round(time.Millisecond).String()
+
 	// persist in SQL
 	resultJ, err := json.MarshalIndent(json.RawMessage(result), "", "\t")
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to marshal result: %w", err)
 	}
-	p.saveDB(e, sys, historyLen, contentStr, c, resultJ)
+	p.saveDB(e, sys, historyLen, contentStr, c, resultJ, usage, timeTaken)
 	if ctx.Err() != nil {
 		return result, usage, ctx.Err() // expired
 	}
@@ -1359,12 +1355,18 @@ func (p *PromptRaw) execProvider(
 
 func (p *PromptRaw) saveDB(
 	e *am.Event, sys string, historyLen int64, contentStr string, c *RawAIClient, resultJ []byte,
+	usage *PromptUsage, timeTaken string,
 ) {
 	//
 
 	mach := p.A.Mach()
 	// TODO unique
 	sessID := mach.Id() + "-" + p.State
+
+	var usageJ []byte
+	if usage != nil {
+		usageJ, _ = json.MarshalIndent(usage, "", "  ")
+	}
 
 	args := &ABaseDBSaving{
 		DBQuery: func(ctx context.Context) error {
@@ -1386,8 +1388,10 @@ func (p *PromptRaw) saveDB(
 			}
 
 			err = q.AddPromptResponse(ctx, sqlc.AddPromptResponseParams{
-				Response: sql.NullString{String: string(resultJ), Valid: true},
-				ID:       dbId,
+				Response:   sql.NullString{String: string(resultJ), Valid: true},
+				Usage:      sql.NullString{String: string(usageJ), Valid: len(usageJ) > 0},
+				HTimeTaken: sql.NullString{String: timeTaken, Valid: timeTaken != ""},
+				ID:         dbId,
 			})
 			if err != nil {
 				return err
@@ -1399,8 +1403,39 @@ func (p *PromptRaw) saveDB(
 	mach.EvAdd1(e, ss.BaseDBSaving, am.Pass(args))
 }
 
-// genSysPrompt generates a system prompt.
-func (p *PromptRaw) genSysPrompt() string {
+// promptRawHistoryChars returns the total character count of message history.
+func promptRawHistoryChars(msgs []*PromptRawMsg) int {
+	chars := 0
+	for _, msg := range msgs {
+		chars += len(msg.Content)
+	}
+	return chars
+}
+
+// genJSONSchema generates a JSON schema for t, using godoc comments as descriptions. It mirrors instructor-go's
+// core.NewSchema, but for a single type.
+func genJSONSchema(t reflect.Type, godoc map[string]string) (string, error) {
+	reflector := new(jsonschema.Reflector)
+	if len(godoc) > 0 {
+		// System One schemas must stay single-line
+		clean := make(map[string]string, len(godoc))
+		replace := strings.NewReplacer("\n", " ", "\r", " ")
+		for k, v := range godoc {
+			clean[k] = replace.Replace(v)
+		}
+		reflector.CommentMap = clean
+	}
+
+	data, err := json.Marshal(reflector.ReflectFromType(t))
+	if err != nil {
+		return "", err
+	}
+
+	return string(data), nil
+}
+
+// genSysPrompt generates a system prompt. When paramsType is set, a JSON schema of the input params is included.
+func (p *PromptRaw) genSysPrompt(paramsType reflect.Type, godoc map[string]string) string {
 
 	// documents
 	docs := ""
@@ -1421,6 +1456,15 @@ func (p *PromptRaw) genSysPrompt() string {
 	}
 	if docs != "" {
 		docs = "# EXTRA INFORMATION AND CONTEXT\n\n" + docs
+	}
+
+	// input schema
+	schema := ""
+	if paramsType != nil {
+		if s, err := genJSONSchema(paramsType, godoc); err == nil && s != "" {
+			schema = "# INPUT SCHEMA\n\nThe `data` field of the request state follows this JSON schema:\n\n" +
+				"```json\n" + s + "\n```\n"
+		}
 	}
 
 	// other sections
@@ -1446,7 +1490,8 @@ func (p *PromptRaw) genSysPrompt() string {
 		%s
 		%s
 		%s
-		`, cond, steps, result, docs), "\n ")
+		%s
+		`, cond, steps, result, schema, docs), "\n ")
 }
 
 // AddTool registers a SECAI TOOL which then exports its documents into the system prompt.
