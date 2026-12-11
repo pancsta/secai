@@ -21,9 +21,7 @@ const clockWidth = 4
 var Pass = am.Pass
 
 func (a *AgentUI) Render() UI {
-	return If(!a.Ready(), func() UI {
-		return a.Spinner()
-	}).Else(a.renderPage)
+	return If(!a.Ready(), a.Spinner).Else(a.renderPage)
 }
 
 func (a *AgentUI) renderPage() UI {
@@ -43,7 +41,7 @@ func (a *AgentUI) renderPage() UI {
 		Div().Class("col-span-5 flex flex-col gap-4 overflow-hidden").Body(
 
 			// agent Card
-			Div().Class("card bg-base-100 rounded-lg border border-base-200 max-h-24").Body(
+			Div().Class("card card-border bg-base-100 max-h-24").Body(
 				Div().Class("card-body p-4 h-full").Body(
 					H2().Class("card-title text-sm text-base-content/50 uppercase tracking-wider self-center").
 						Text(cfg.Agent.Label),
@@ -62,7 +60,7 @@ func (a *AgentUI) renderPage() UI {
 func (a *AgentUI) renderStories() UI {
 	stories := a.model.Stories()
 
-	return Div().Class("card bg-base-100 rounded-lg flex-1 overflow-hidden border border-base-200").Body(
+	return Div().Class("card card-border bg-base-100 flex-1 overflow-hidden").Body(
 		Div().Class("card-body p-4 flex flex-col h-full").Body(
 			H2().Class("card-title text-sm text-base-content/50 uppercase tracking-wider mb-2 self-center").
 				Text("Stories"),
@@ -76,44 +74,39 @@ func (a *AgentUI) renderStories() UI {
 }
 
 func (a *AgentUI) renderStory(i int, story shared.StoryInfo) UI {
-	class, active, ago := a.storyState(story)
-
-	var badge HTMLDiv
-	defer func() {
-		if !active {
-			badge.Text(ago)
-			return
-		}
-		badge.Class("badge badge-success badge-sm animate-pulse").Text("Active")
-	}()
+	class, badge, label := a.storyState(story)
 
 	return Div().Class(class).Body(
 		Div().Class("flex justify-between items-center mb-1").Body(
 			Span().Class("font-semibold text-sm").Textf("%d. %s", i+1, story.Title),
-			toRef(&badge, Div().Class("text-xs")),
+			If(label != "", func() UI {
+				return Div().Class("badge badge-sm " + badge).Text(label)
+			}),
 		),
 		P().Class("text-xs pl-4 border-l-2 border-base-300").Text(story.Desc),
 	)
 }
 
-// storyState returns the story card class, whether it's active, and the
-// deactivation label.
-func (a *AgentUI) storyState(story shared.StoryInfo) (class string, active bool, ago string) {
+// storyState returns the story card class, the badge class, and the badge
+// label (empty when there's no badge).
+func (a *AgentUI) storyState(story shared.StoryInfo) (class, badge, label string) {
 	if a.model.Mach().Is1(story.State) {
-		return "bg-success/10 p-2 rounded-lg border border-success/30", true, ""
+		return "bg-success/10 p-2 rounded-box border border-success/30",
+			"badge-soft badge-success animate-pulse", "Active"
 	}
 	if !story.DeactivatedAt.IsZero() {
-		ago = fmt.Sprintf("%.0fm ago for t%d",
+		label = fmt.Sprintf("%.0fm ago for t%d",
 			time.Since(story.DeactivatedAt).Minutes(), story.LastActiveTicks)
 	}
 
-	return "opacity-60", false, ago
+	// fade the text, not the whole card, so the badge stays readable
+	return "text-base-content/60", "badge-soft", label
 }
 
 func (a *AgentUI) renderActions() UI {
 	actions := a.model.Actions()
 
-	return Div().Class("card bg-base-100 flex-1 rounded-lg border border-base-200 overflow-y-auto").Body(
+	return Div().Class("card card-border bg-base-100 flex-1 overflow-y-auto").Body(
 		Div().Class("card-body p-4").Body(
 			Range(actions).Slice(func(i int) UI {
 				return a.renderAction(actions[i])
@@ -125,15 +118,25 @@ func (a *AgentUI) renderActions() UI {
 // renderAction returns a button or a progress bar for the action, or nil when
 // it's hidden.
 func (a *AgentUI) renderAction(action shared.ActionInfo) UI {
-	if !action.VisibleMem || !action.VisibleAgent {
+	visible, progress := actionState(action)
+	if !visible {
 		return nil
 	}
-
-	if action.ValueEnd > 0 {
+	if progress {
 		return a.renderProgress(action)
 	}
 
 	return a.renderButton(action)
+}
+
+// actionState returns whether the action is visible and whether it's a
+// progress meter.
+func actionState(action shared.ActionInfo) (visible, progress bool) {
+	if !action.VisibleMem || !action.VisibleAgent {
+		return false, false
+	}
+
+	return true, action.ValueEnd > 0
 }
 
 func (a *AgentUI) renderButton(action shared.ActionInfo) UI {
@@ -147,7 +150,7 @@ func (a *AgentUI) renderButton(action shared.ActionInfo) UI {
 			})
 		}
 		if a.buttonClicked == action.ID {
-			btn.Class("btn-secondary")
+			btn.Class("btn btn-soft btn-active btn-sm w-full text-base-content/60")
 		}
 		if !enabled {
 			btn.Disabled(true)
@@ -155,19 +158,21 @@ func (a *AgentUI) renderButton(action shared.ActionInfo) UI {
 	}()
 
 	return toRef(&btn, Button().
-		Class("btn rounded-lg btn-outline btn-sm w-full text-base-content/60").
+		Class("btn btn-soft btn-sm w-full text-base-content/60").
 		Text(action.Label))
 }
 
 func (a *AgentUI) renderProgress(action shared.ActionInfo) UI {
+	width, label := barState(action.Value, action.ValueEnd)
+
 	return Div().Body(
 		Div().Class("flex justify-between text-xs text-base-content/70").Body(
 			Span().Text(action.Label),
-			Span().Textf("%d / %d", action.Value, action.ValueEnd),
+			Span().Text(label),
 		),
-		Progress().Class("progress progress-primary w-full h-3").
-			Value(action.Value).
-			Max(action.ValueEnd),
+		Div().Class("progress w-full h-3").Attr("role", "progressbar").Body(
+			Div().Class("progress-bar progress-primary").Style("width", width),
+		),
 	)
 }
 
@@ -198,7 +203,7 @@ func (a *AgentUI) renderPromptForm() UI {
 
 		// the prompt value lives in the DOM only, so it's reset via data-reset
 		toRef(&textarea, Textarea().
-			Class("textarea w-full shadow-sm grow rounded-lg").
+			Class("textarea w-full shadow-sm grow").
 			DataSet("reset", strconv.Itoa(a.promptReset)).
 			Placeholder("Type your message here...").
 			OnInput(func(_ Context, e Event) {
@@ -206,11 +211,11 @@ func (a *AgentUI) renderPromptForm() UI {
 			})),
 
 		toRef(&btnSend, Button().
-			Class("btn btn-primary w-full flex-none rounded-lg").
+			Class("btn btn-primary w-full flex-none").
 			Text("Send")),
 
 		toRef(&btnInter, Button().
-			Class("btn btn-error btn-outline w-full flex-none rounded-lg").
+			Class("btn btn-outline btn-error w-full flex-none").
 			Text("Interrupt").
 			OnClick(a.interrupt)),
 	)
@@ -219,11 +224,11 @@ func (a *AgentUI) renderPromptForm() UI {
 func (a *AgentUI) renderMsgs() UI {
 	msgs := a.model.Msgs()
 
-	return Div().Class("card bg-base-100 rounded-lg flex-1 overflow-hidden border border-base-200").Body(
+	return Div().Class("card card-border bg-base-100 flex-1 overflow-hidden").Body(
 		Div().Class("card-body p-4 flex flex-col h-full").Body(
 			H2().Class("card-title text-sm text-base-content/50 uppercase tracking-wider mb-2 self-center").
 				Text("Messages"),
-			Div().ID(idMsgs).Class("flex-1 overflow-y-auto").Body(
+			Div().ID(idMsgs).Class("flex-1 overflow-y-auto bg-base-200 rounded-box p-2").Body(
 				Range(msgs).Slice(func(i int) UI {
 					return a.renderMsg(msgs[i])
 				}),
@@ -251,7 +256,7 @@ func (a *AgentUI) renderMsg(m *shared.Msg) UI {
 
 	return Div().Class("chat "+align).Body(
 		toRef(&header, Div().Class("chat-header text-xs mb-1 capitalize")),
-		Div().Class("chat-bubble italic text-sm overflow-x-scroll "+bubble).Body(
+		Div().Class("chat-bubble italic text-sm overflow-x-auto "+bubble).Body(
 			// TODO format HTML
 			Raw("<div>"+txt+"</div>"),
 		),
@@ -262,20 +267,22 @@ func (a *AgentUI) renderMsg(m *shared.Msg) UI {
 func msgState(from shared.From) (align, bubble string) {
 	switch from {
 	case shared.FromUser:
-		return "chat-end", "chat-bubble-secondary"
+		return "chat-sender", "bubble-user"
 	case shared.FromNarrator:
-		return "chat-start", "chat-bubble-neutral"
+		return "chat-receiver", "bubble-narrator"
 	case shared.FromAssistant:
-		return "chat-start", "chat-bubble-primary"
+		return "chat-receiver", "bubble-assistant"
+	case shared.FromSystem:
+		return "chat-receiver", "bubble-system"
 	}
 
-	return "chat-start", ""
+	return "chat-receiver", "bubble-assistant"
 }
 
 // renderClock renders the clock canvas. The chart itself is drawn by chart.js
 // from the server-rendered diff in the data-diff attribute.
 func (a *AgentUI) renderClock() UI {
-	return Div().Class("card bg-base-100 h-16 border border-base-200 rounded-lg items-center").Body(
+	return Div().Class("card card-border bg-base-100 h-16 items-center").Body(
 		Div().Class("card-body p-2 relative h-full w-40").Body(
 			Canvas().ID("clockmoji").DataSet("diff", a.clockDiffJSON()),
 		),
@@ -338,7 +345,7 @@ func (a *AgentUI) clickAction(id string) {
 				return
 			}
 			a.buttonClicked = ""
-			RefreshPage(a.Page)
+			a.Render()
 		}, mach.Context())
 	})
 }

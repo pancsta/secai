@@ -1,0 +1,170 @@
+version: '3'
+includes:
+  shared:
+    taskfile: ../../config/Taskfile.yml
+    flatten: true
+    optional: true
+
+vars:
+  STATES_ALL: testdata/inference/states-all
+  STATES_SIMPLE: testdata/inference/states-simple
+  GAMES: ""
+  WORKERS: ""
+  MAX_MOVES: ""
+  SEED: ""
+  OUT: ""
+  HIDDEN: ""
+  ITERATIONS: ""
+  MAX_SECS: ""
+
+tasks:
+
+  run:
+    desc: Run the Pac-Man TUI
+    env:
+      SECAI_CONFIG: config.kdl
+    cmd: go run ./cmd {{.CLI_ARGS}}
+
+  fetch-models:
+    desc: Fetch the large models and teacher data from the assets repo
+    cmd: scripts/fetch-models.sh
+
+  play-llm:
+    desc: Run the Pac-Man TUI with LLM autopilot
+    env:
+      SECAI_CONFIG: config.kdl
+    cmd: go run ./cmd --autopilot llm {{.CLI_ARGS}}
+
+  play-sys1:
+    desc: Run the Pac-Man TUI with System One autopilot
+    env:
+      SECAI_CONFIG: config.kdl
+    cmd: go run ./cmd --autopilot sys1 {{.CLI_ARGS}}
+
+  play-states-all:
+    desc: Run the Pac-Man TUI with the trained all-states model
+    deps: [fetch-models]
+    env:
+      SECAI_CONFIG: config.kdl
+    cmd: go run ./cmd --autopilot states-all {{.CLI_ARGS}}
+
+  play-states-simple:
+    desc: Run the Pac-Man TUI with the simple state-only model
+    deps: [fetch-models]
+    env:
+      SECAI_CONFIG: config.kdl
+    cmd: go run ./cmd --autopilot states-simple {{.CLI_ARGS}}
+
+  autopilot-demo:
+    desc: Run all 4 autopilots side by side in tmux
+    deps: [fetch-models]
+    cmd: scripts/autopilot-demo.sh run
+
+  autopilot-demo-record:
+    desc: Record all 4 autopilots to assets/secai/pacman-autopilot-demo.gif
+    deps: [fetch-models]
+    cmd: MAX_SECS="{{default "30" .MAX_SECS}}" scripts/autopilot-demo.sh record
+
+  sim-random:
+    desc: Record random-move Pac-Man games
+    cmd: >-
+      go run ./cmd/sim --policy random
+      --games {{default "40" .GAMES}}
+      --workers {{default "8" .WORKERS}}
+      --max-moves {{default "120" .MAX_MOVES}}
+      --out {{default "testdata/inference/random.jsonl.gz" .OUT}}
+      {{.CLI_ARGS}}
+
+  sim-sys1:
+    desc: Record System One Pac-Man games
+    env:
+      SECAI_CONFIG: config.kdl
+    cmd: >-
+      go run ./cmd/sim --policy sys1
+      --games {{default "10" .GAMES}}
+      --max-moves {{default "150" .MAX_MOVES}}
+      --config config.kdl
+      --out {{default "testdata/inference/sys1.jsonl.gz" .OUT}}
+      {{.CLI_ARGS}}
+
+  sim-greedy:
+    desc: Record greedy teacher Pac-Man games
+    cmd: >-
+      go run ./cmd/sim --policy greedy
+      --games {{default "500" .GAMES}}
+      --workers {{default "12" .WORKERS}}
+      --max-moves {{default "400" .MAX_MOVES}}
+      --out {{default "testdata/inference/greedy.jsonl.gz" .OUT}}
+      {{.CLI_ARGS}}
+
+  sim-greedy2:
+    desc: Record additional greedy teacher Pac-Man games
+    cmd: >-
+      go run ./cmd/sim --policy greedy
+      --games {{default "500" .GAMES}}
+      --workers {{default "12" .WORKERS}}
+      --max-moves {{default "400" .MAX_MOVES}}
+      --seed {{default "1001" .SEED}}
+      --out {{default "testdata/inference/greedy2.jsonl.gz" .OUT}}
+      {{.CLI_ARGS}}
+
+  sim-states-all:
+    desc: Evaluate all-states model Pac-Man games
+    deps: [fetch-models]
+    cmd: >-
+      go run ./cmd/sim --policy model
+      --model {{.STATES_ALL}}
+      --games {{default "20" .GAMES}}
+      --workers {{default "4" .WORKERS}}
+      --max-moves {{default "400" .MAX_MOVES}}
+      --seed {{default "100" .SEED}}
+      --out {{default "/tmp/pacman-eval.jsonl.gz" .OUT}}
+      {{.CLI_ARGS}}
+
+  sim-states-simple:
+    desc: Evaluate the simple state-only model
+    deps: [fetch-models]
+    cmd: >-
+      go run ./cmd/sim --policy model
+      --model {{.STATES_SIMPLE}}
+      --games {{default "20" .GAMES}}
+      --workers {{default "4" .WORKERS}}
+      --max-moves {{default "400" .MAX_MOVES}}
+      --seed {{default "100" .SEED}}
+      --out {{default "/tmp/pacman-eval-simple.jsonl.gz" .OUT}}
+      {{.CLI_ARGS}}
+
+  train-states-all:
+    desc: Train the local Pac-Man model
+    deps: [fetch-models]
+    env:
+      GOEXPERIMENT: simd
+    cmd: >-
+      go run ./cmd/train --policies greedy
+      --data {{default "testdata/inference/greedy.jsonl.gz,testdata/inference/greedy2.jsonl.gz" .DATA}}
+      --hidden {{default "128" .HIDDEN}}
+      --iterations {{default "100" .ITERATIONS}}
+      --out {{.STATES_ALL}}
+      {{.CLI_ARGS}}
+
+  train-states-simple:
+    desc: Train the simple state-only model
+    deps: [fetch-models]
+    env:
+      GOEXPERIMENT: simd
+    cmd: >-
+      go run ./cmd/train --policies greedy --features states-simple
+      --data {{default "testdata/inference/greedy.jsonl.gz,testdata/inference/greedy2.jsonl.gz" .DATA}}
+      --hidden {{default "64" .HIDDEN}}
+      --iterations {{default "80" .ITERATIONS}}
+      --out {{.STATES_SIMPLE}}
+      {{.CLI_ARGS}}
+
+  eval:
+    desc: Short all-states model evaluation
+    cmds:
+      - task: sim-states-all
+        vars:
+          GAMES: "5"
+          MAX_MOVES: "200"
+          OUT: "/tmp/pacman-eval.jsonl.gz"

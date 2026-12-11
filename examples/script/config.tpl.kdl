@@ -1,0 +1,39 @@
+AI {
+// OpenAI
+  OpenAI {
+    Key ""
+  }
+
+// DeepSeek
+  OpenAI {
+    Key ""
+    URL "https://api.deepseek.com/v1"
+    Model "deepseek-chat"
+  }
+
+// local
+  OpenAI {
+    Key "local"
+    URL "http://localhost:11434/v1"
+    Model "qwen3:8b"
+    Tags "small" "local"
+  }
+
+  ReqLimit 100
+}
+
+Agent {
+  ID "script"
+  Label "secai script"
+  Dir "tmp-script"
+  Intro "A minimal CLI agent with a single reply prompt."
+
+  History {
+    Backend "memory"
+    Max 10_000
+  }
+}
+
+Script {
+  SessionTimeout "1h"
+}

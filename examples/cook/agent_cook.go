@@ -645,8 +645,8 @@ func (a *Agent) initStories() {
 				Desc:  "This is the progress of the whole cooking session flow",
 				Value: func() int {
 					// TODO switch assumes the first active, when we'd like the last active
-					return slices.Index(states.CookGroups.MainFlow,
-						mach.Switch(states.CookGroups.MainFlow))
+					return max(0, slices.Index(states.CookGroups.MainFlow,
+						mach.Switch(states.CookGroups.MainFlow)))
 				},
 				ValueEnd: func() int {
 					return len(states.CookGroups.MainFlow) - 1

@@ -1,0 +1,60 @@
+AI {
+// OpenAI
+  OpenAI {
+    Key ""
+  }
+
+// DeepSeek
+  OpenAI {
+    Key ""
+    URL "https://api.deepseek.com/v1"
+    Model "deepseek-chat"
+    Tags "llm"
+  }
+
+// local
+  OpenAI {
+    Key "local"
+    URL "http://localhost:11434/v1"
+    Model "qwen3:8b"
+    Tags "small" "local"
+  }
+
+// System One decision model, enable for Pacman.SystemOne
+  OpenAI {
+    Disabled true
+    Name "System One"
+    Key ""
+    URL "http://127.0.0.1:11434/v1/"
+    Model "clef:cloud"
+    Priority -100
+    Tags "sys1"
+  }
+
+  ReqLimit 100
+}
+
+Agent {
+  ID "pacman"
+  Label "secai pacman"
+  Dir "tmp-pacman"
+  Intro "A Pac-Man TUI example with an LLM autopilot."
+
+  History {
+    Backend "memory"
+    Max 10_000
+  }
+}
+
+Pacman {
+// game tick interval for Pac-Man and ghosts
+  Tick "0.1s"
+// faster game tick while the local model drives Pac-Man
+  TickModel "0.1s"
+// how many moves Pac-Man can eat ghosts after a power pellet
+  AttackMoves 10
+// all-states model directory
+  ModelStatesAllDir "testdata/inference/states-all"
+// simple state-only model directory
+  ModelStatesSimpleDir "testdata/inference/states-simple"
+}

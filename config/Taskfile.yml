@@ -1,5 +1,8 @@
 version: 3
 
+vars:
+  TAILWIND_VERSION: v4.3.5
+
 tasks:
 
   start:
@@ -20,6 +23,7 @@ tasks:
   install-deps:
     - task: install-deps-assets
     - go mod tidy
+    - task: gen-tailwind
 
   install-deps-assets:
     silent: true
@@ -27,14 +31,44 @@ tasks:
       - mkdir -p web/assets/deps
       - wget -O web/assets/deps/chart.js --no-verbose
           https://cdn.jsdelivr.net/npm/chart.js/dist/chart.umd.js
-      - wget -O web/assets/deps/daisyui@5.css --no-verbose
-          https://cdn.jsdelivr.net/npm/daisyui@5
-      - wget -O web/assets/deps/themes.css --no-verbose
-          https://cdn.jsdelivr.net/npm/daisyui@5/themes.css
-      - wget -O web/assets/deps/tailwind@4.js --no-verbose
-          https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4
+      - wget -O web/assets/deps/flyonui.css --no-verbose
+          https://cdn.jsdelivr.net/npm/flyonui@2/flyonui.css
+      - wget -O web/assets/deps/flyonui.js --no-verbose
+          https://cdn.jsdelivr.net/npm/flyonui@2/flyonui.js
       - wget -O web/assets/deps/utils.js --no-verbose
           https://raw.githubusercontent.com/imhvost/chart-utils/refs/heads/master/dist/chart-utils.min.js
+
+  install-tailwind:
+    desc: Install the Tailwind CSS standalone CLI into ./vendor
+    vars:
+      TAILWIND_BIN: 'vendor/tailwindcss{{if eq OS "windows"}}.exe{{end}}'
+      TAILWIND_PLATFORM: '{{if eq OS "darwin"}}macos{{else if eq OS "windows"}}windows{{else}}linux{{end}}-{{if eq ARCH "arm64"}}arm64{{else}}x64{{end}}'
+    status:
+      - test -x "{{.TAILWIND_BIN}}"
+      - test "$(cat vendor/tailwindcss.version 2>/dev/null)" = "{{.TAILWIND_VERSION}}"
+    cmds:
+      - mkdir -p vendor
+      - wget -O "{{.TAILWIND_BIN}}" --no-verbose
+          https://github.com/tailwindlabs/tailwindcss/releases/download/{{.TAILWIND_VERSION}}/tailwindcss-{{.TAILWIND_PLATFORM}}{{if eq OS "windows"}}.exe{{end}}
+      - chmod +x "{{.TAILWIND_BIN}}"
+      - echo "{{.TAILWIND_VERSION}}" > vendor/tailwindcss.version
+
+  gen-tailwind:
+    desc: Generate the Tailwind CSS bundle from the web templates
+    deps: [install-tailwind]
+    vars:
+      TAILWIND_BIN: 'vendor/tailwindcss{{if eq OS "windows"}}.exe{{end}}'
+    cmds:
+      - mkdir -p web/assets/deps
+      - |
+        secai_dir="$(go list -m -f '{{ "{{" }}.Dir{{ "}}" }}' github.com/pancsta/secai)"
+        cp "$secai_dir/config/tailwind.css" web/assets/deps/tailwind.in.css
+        printf '\n@source "%s/web/browser/**/*.{go,js}";\n' "$secai_dir" \
+          >> web/assets/deps/tailwind.in.css
+        "{{.TAILWIND_BIN}}" -i web/assets/deps/tailwind.in.css \
+          -o web/assets/deps/tailwind.css --minify
+        rm -f web/assets/deps/tailwind.in.css
+        echo "Generated web/assets/deps/tailwind.css"
 
   gen-sql:
     desc: Generate SQL schema and Go queries. Migrates the DB on the next app start.

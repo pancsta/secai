@@ -1,0 +1,22 @@
+{
+  "github.com/pancsta/secai/examples/pacman/schema.Board": "Board is the maze state grouped by cell kind. Coordinates are 0-based\n[row, col] pairs within a Rows x Cols board.",
+  "github.com/pancsta/secai/examples/pacman/schema.Board.Cols": "Cols is the number of board columns.",
+  "github.com/pancsta/secai/examples/pacman/schema.Board.Ghost": "Ghost lists ghost coordinates.",
+  "github.com/pancsta/secai/examples/pacman/schema.Board.GhostDirs": "GhostDirs lists each ghost's position and last move direction, aligned\nwith Ghost.",
+  "github.com/pancsta/secai/examples/pacman/schema.Board.Pacman": "Pacman lists Pac-Man's coordinates.",
+  "github.com/pancsta/secai/examples/pacman/schema.Board.Power": "Power lists power pellet coordinates.",
+  "github.com/pancsta/secai/examples/pacman/schema.Board.Reward": "Reward lists reward coordinates.",
+  "github.com/pancsta/secai/examples/pacman/schema.Board.Rows": "Rows is the number of board rows.",
+  "github.com/pancsta/secai/examples/pacman/schema.Board.Wall": "Wall lists wall coordinates.",
+  "github.com/pancsta/secai/examples/pacman/schema.GhostDir": "GhostDir is a ghost's position and last move direction.",
+  "github.com/pancsta/secai/examples/pacman/schema.GhostDir.Dir": "Dir is the last move direction: up, down, left, right, or empty when\nunknown.",
+  "github.com/pancsta/secai/examples/pacman/schema.GhostDir.Pos": "Pos is the ghost's 0-based [row, col] position.",
+  "github.com/pancsta/secai/examples/pacman/schema.ParamsNextMove": "",
+  "github.com/pancsta/secai/examples/pacman/schema.ParamsNextMove.Attack": "Attack is true while Pac-Man can eat ghosts after a power pellet.",
+  "github.com/pancsta/secai/examples/pacman/schema.ParamsNextMove.Board": "Board groups the current cell coordinates by kind. Coordinates are\n0-based [row, col]; cells not listed are empty.",
+  "github.com/pancsta/secai/examples/pacman/schema.ParamsNextMove.PlannedMoves": "PlannedMoves are previously planned moves.",
+  "github.com/pancsta/secai/examples/pacman/schema.PromptNextMove": "",
+  "github.com/pancsta/secai/examples/pacman/schema.PromptNextMoveSystemOne": "PromptNextMoveSystemOne asks the System One decision API for the next move.\nThe current ParamsNextMove are sent as the request state body.",
+  "github.com/pancsta/secai/examples/pacman/schema.ResultNextMove": "",
+  "github.com/pancsta/secai/examples/pacman/schema.ResultNextMove.Move": "The chosen move: up, down, left, or right."
+}

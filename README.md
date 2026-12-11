@@ -9,6 +9,7 @@ interruptions, concurrency, and fault tolerance.
 It's a sophisticated replacement for frameworks like LangGraph and offers deeply relational consensus of state.
 
 * Demos
+  * [v0.9 - Local ML](#v08---production)
   * [v0.8 - Production](#v08---production)
   * [v0.5 - Fully Embedded](#v05---fully-embedded)
   * [v0.4 - Local One](#v04---catch-up)
@@ -22,6 +23,14 @@ It's a sophisticated replacement for frameworks like LangGraph and offers deeply
 * [Getting Started](#getting-started)
 * [Differences](#differences)
 * [Scripting](#bash-scripts)
+
+## v0.9 Local ML
+
+Local models can be trained based on state activations OR relation (transition) matrices. See pacman and NFA for each. Below `examples/pacman` played by Deepseek, Jev, all states, and relevant-only states ([level borrowed from Berkeley](https://berkeleyai.github.io/cs188-website/projects.html)).
+
+![Demo: 4 models playing PacMan](https://pancsta.github.io/assets/secai/pacman-autopilot-demo.gif)
+
+Visit [`/examples/pacman`](/examples/pacman/README.md) for benchmarks and [`/examples/pacman/states/ss_pacman.go`](/examples/pacman/states/ss_pacman.go) for the state schema.
 
 ## v0.8 - Production
 
@@ -275,8 +284,10 @@ Screenshots and [YouTube](https://youtu.be/0VJzO1S-gV0) are also available.
 - dedicated DSL layer for bot schema 
   - suitable for non-coding authors
 - structured prompt input/output via JSON schemas
+- support for systemone models
 - declarative flow definitions for non-linear flows
 - cancellation support (interrupts)
+- state-based ML inference and training
 - choice menu (list of offers)
 - state history with queries
 - prompt history
@@ -290,7 +301,7 @@ Screenshots and [YouTube](https://youtu.be/0VJzO1S-gV0) are also available.
   - on prompts and timeouts
 - dynamic flow graph for the memory
   - LLM creates an actionable state-machine
-- TUIs and WebAssembly PWAs for user interfaces
+- TUIs and livepage web UIs for user interfaces
 
 ### Goals
 

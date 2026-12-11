@@ -47,6 +47,8 @@ builds:
         - cp -f ./examples/cook/config.tpl.kdl ./tmp/cook/config.kdl 2>/dev/null
         # check deps
         - test -s ./examples/cook/web/assets/deps/chart.js
+        - test -s ./examples/cook/web/assets/deps/flyonui.css
+        - test -s ./examples/cook/web/assets/deps/tailwind.css
 
 archives:
 #  TODO update

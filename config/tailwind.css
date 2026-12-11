@@ -1,0 +1,42 @@
+/*
+ * Tailwind input for `task gen-tailwind`, compiled into
+ * `web/assets/deps/tailwind.css` by the bot's Taskfile.
+ *
+ * `source(none)` disables automatic content detection. The bot's Taskfile
+ * appends the shared browser UI source; the bot templates are scanned via the
+ * relative @source below (the file is copied to web/assets/deps/ first).
+ */
+
+@import "tailwindcss" source(none);
+
+/* FlyonUI theme tokens, so Tailwind can generate utilities like
+   divide-base-200 and ring-primary. The values are fallbacks, the page's
+   inline [data-theme] block overrides them at runtime. */
+@theme {
+  --color-base-100: #1e1e1e;
+  --color-base-200: #252526;
+  --color-base-300: #333333;
+  --color-base-content: #cccccc;
+  --color-primary: #0e639c;
+  --color-primary-content: #ffffff;
+  --color-secondary: #3a3d41;
+  --color-secondary-content: #cccccc;
+  --color-accent: #007acc;
+  --color-accent-content: #ffffff;
+  --color-neutral: #cccccc;
+  --color-neutral-content: #1e1e1e;
+  --color-info: #3794ff;
+  --color-info-content: #ffffff;
+  --color-success: #89d185;
+  --color-success-content: #1e1e1e;
+  --color-warning: #cca700;
+  --color-warning-content: #1e1e1e;
+  --color-error: #f48771;
+  --color-error-content: #1e1e1e;
+  --radius-selector: 2px;
+  --radius-field: 2px;
+  --radius-box: 4px;
+}
+
+/* Bot templates, relative to the copied input in web/assets/deps/. */
+@source "../../../**/*.{go,html,kdl}";

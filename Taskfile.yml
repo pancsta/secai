@@ -55,3 +55,8 @@ tasks:
       vars: [ SECAI_AGENT_DIR ]
     dir: "{{.SECAI_AGENT_DIR}}"
     cmd: go test ./... {{.CLI_ARGS}}
+
+  pacman:
+    desc: Run the Pac-Man TUI example
+    dir: examples/pacman
+    cmd: task run
