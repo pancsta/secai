@@ -7,6 +7,8 @@ walls, rewards, power pellets, locations, and legal moves are all states.
 - `a`: toggle autopilot
 - `q`: quit
 
+![](https://pancsta.github.io/assets/secai/pacman-autopilot-demo.gif)
+
 ## Quick start
 
 ```bash
